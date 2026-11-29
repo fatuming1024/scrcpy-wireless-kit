@@ -558,6 +558,7 @@ function Sync-Ui {
 # stays sharp when the user enlarges it later.
 $StreamMaxSize   = 1920   # longest edge of the encoded video
 $FallbackMaxSize = 1024   # software encoder can't keep up with more
+$VideoBufferMs   = 50     # smooths bursty Wi-Fi frame delivery (adds 50 ms latency)
 
 function Get-WindowSize {
     param([int]$Width, [int]$Height, [int]$Percent)
@@ -706,7 +707,11 @@ function Start-Mirror {
                 "--window-x=$x", "--window-y=$y",
                 # Emulate a physical (HID) keyboard so the device IME handles
                 # Korean input; switch language on the device with Ctrl+Space.
-                '--keyboard=uhid')
+                '--keyboard=uhid',
+                # Over Wi-Fi, frames often arrive in bursts (seen on a 120 Hz
+                # tablet: ~30 fps with clumps of 50-80). A small display
+                # buffer spaces them out evenly; 50 ms is barely noticeable.
+                "--video-buffer=$VideoBufferMs")
 
     $hwArgs = @('-s', $Device.Addr, "-m$StreamMaxSize", "--port=$port",
                 "--window-title=`"$($Device.Model) $Percent%`"") + $window
