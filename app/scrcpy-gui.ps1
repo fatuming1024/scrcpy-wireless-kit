@@ -129,7 +129,12 @@ $Strings = @{
 $Txt = if ($Lang -eq 'ko') { $Strings.ko } else { $Strings.en }
 
 # Replace @@Key@@ tokens in XAML with the chosen language's text.
+# Shown in the window's top-left corner. launcher\build.ps1 refuses to build
+# a release whose -Version differs from this.
+$KitVersion = '1.1.3'
+
 function Expand-Text([string]$s) {
+    $s = $s.Replace('@@KitVersion@@', $KitVersion)
     foreach ($k in $Txt.Keys) { $s = $s.Replace("@@$k@@", $Txt[$k]) }
     $s
 }
@@ -303,7 +308,7 @@ $xaml = @'
       </Grid.RowDefinitions>
 
       <Grid x:Name="TitleBar" Grid.Row="0" Background="Transparent">
-        <TextBlock Text="scrcpy" FontSize="13" FontWeight="Bold" Foreground="#B0B8C1"
+        <TextBlock Text="scrcpy Wireless Kit v@@KitVersion@@" FontSize="13" FontWeight="Bold" Foreground="#B0B8C1"
                    VerticalAlignment="Center"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,-4,-8,0">
           <Button x:Name="LangBtn" Content="@@LangBtn@@" Style="{StaticResource Ghost}"
@@ -1240,7 +1245,24 @@ $PairCode.Add_KeyDown({
     if ($_.Key -eq 'Return') { $PairGoBtn.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Button]::ClickEvent))) }
 })
 
-$TitleBar.Add_MouseLeftButtonDown({ $win.DragMove() })
+# Drag the window from any empty spot, including the device list (its
+# ScrollViewer marks clicks as handled, hence handledEventsToo = $true).
+# Clicks on buttons, check boxes, size choices, text boxes and scroll bars
+# are left alone.
+$script:DragHandler = [Windows.Input.MouseButtonEventHandler]{
+    param($sender, $e)
+    if ($e.ButtonState -ne 'Pressed') { return }
+    $el = $e.OriginalSource -as [Windows.DependencyObject]
+    while ($el) {
+        if ($el -is [Windows.Controls.Primitives.ButtonBase] -or
+            $el -is [Windows.Controls.Primitives.TextBoxBase] -or
+            $el -is [Windows.Controls.Primitives.ScrollBar]) { return }
+        $el = if ($el -is [Windows.Media.Visual] -or $el -is [Windows.Media.Media3D.Visual3D]) {
+            [Windows.Media.VisualTreeHelper]::GetParent($el) } else { [Windows.LogicalTreeHelper]::GetParent($el) }
+    }
+    try { $win.DragMove() } catch {}
+}
+$win.AddHandler([Windows.UIElement]::MouseLeftButtonDownEvent, $script:DragHandler, $true)
 $win.Add_Closed({ $timer.Stop() })
 $win.Add_ContentRendered({ Update-DeviceCards })
 

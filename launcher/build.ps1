@@ -4,11 +4,11 @@
 #     scrcpy-wireless.exe        <- the only file at the top (has the icon)
 #     app\                       <- scrcpy 4.x win64 files + kit scripts + docs
 #
-#   powershell -ExecutionPolicy Bypass -File launcher\build.ps1 -ScrcpyDir <extracted scrcpy win64 folder> [-Version 1.1.2] [-OutDir dist]
+#   powershell -ExecutionPolicy Bypass -File launcher\build.ps1 -ScrcpyDir <extracted scrcpy win64 folder> [-Version 1.1.3] [-OutDir dist]
 
 param(
     [Parameter(Mandatory = $true)][string]$ScrcpyDir,
-    [string]$Version = '1.1.2',
+    [string]$Version = '1.1.3',
     [string]$OutDir  = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -16,6 +16,11 @@ $ErrorActionPreference = 'Stop'
 # default output folder is resolved here instead.
 $repo = Split-Path $PSScriptRoot -Parent
 if (-not $OutDir) { $OutDir = Join-Path $repo 'dist' }
+
+# The launcher window shows $KitVersion; never ship a zip that disagrees.
+$gui = Get-Content -LiteralPath (Join-Path $repo 'app\scrcpy-gui.ps1') -Raw -Encoding UTF8
+if ($gui -notmatch "\`$KitVersion\s*=\s*'([^']+)'") { throw 'KitVersion not found in app\scrcpy-gui.ps1' }
+if ($Matches[1] -ne $Version) { throw "Version mismatch: build -Version $Version, app\scrcpy-gui.ps1 KitVersion $($Matches[1])" }
 $name = "scrcpy-wireless-kit-v$Version-win64"
 $stage = Join-Path $OutDir $name
 $app = Join-Path $stage 'app'
