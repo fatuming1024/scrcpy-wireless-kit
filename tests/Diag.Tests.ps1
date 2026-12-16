@@ -105,6 +105,23 @@ Describe 'Resolve-DiagCause' {
     }
 }
 
+Describe 'Get-MirrorSlot' {
+    It 'first launch with nothing open starts at slot 0' {
+        Get-MirrorSlot -Running 0 -Index 0 | Should -Be 0
+    }
+    It 'a second launch continues after the windows already open' {
+        Get-MirrorSlot -Running 2 -Index 0 | Should -Be 2
+        Get-MirrorSlot -Running 2 -Index 1 | Should -Be 3
+    }
+    It 'wraps so windows stay on screen' {
+        Get-MirrorSlot -Running 9 -Index 1 | Should -Be 0
+        Get-MirrorSlot -Running 25 -Index 0 -Wrap 10 | Should -Be 5
+    }
+    It 'treats negative input as zero' {
+        Get-MirrorSlot -Running -3 -Index 1 | Should -Be 1
+    }
+}
+
 Describe 'Merge-LastSeen and Get-RecentIps' {
     It 'adds ip:port devices and skips mDNS-name transports' {
         $devs = @(

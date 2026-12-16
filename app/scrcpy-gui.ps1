@@ -581,6 +581,7 @@ function Sync-Ui {
 $StreamMaxSize   = 1920   # longest edge of the encoded video
 $FallbackMaxSize = 1024   # software encoder can't keep up with more
 $VideoBufferMs   = 50     # smooths bursty Wi-Fi frame delivery (adds 50 ms latency)
+$MirrorPortRange = '27100:27199'   # local ports scrcpy may use while connecting
 
 function Get-WindowSize {
     param([int]$Width, [int]$Height, [int]$Percent)
@@ -816,8 +817,11 @@ function Start-Mirror {
     $x      = 40 + $offset
     $y      = 40 + $offset
 
-    # Each instance gets its own local port so concurrent tunnels never collide.
-    $port = 27100 + ($Index * 8)
+    # A port RANGE, not one port: scrcpy listens on the first free port of the
+    # range while it connects, and moves to the next one if that port is busy
+    # (another app, or a launch that is still connecting). It closes the port
+    # as soon as the device has connected, so running mirrors hold none.
+    $port = $MirrorPortRange
 
     $window = @("--window-width=$($size.Box)", "--window-height=$($size.Box)",
                 "--window-x=$x", "--window-y=$y",
@@ -1059,6 +1063,9 @@ $LaunchBtn.Add_Click({
     $script:Started.Clear()
     $script:Errors.Clear()
 
+    # New windows cascade after the mirrors already open (also ones started
+    # before a language switch), instead of landing exactly on top of them.
+    $running = @(Get-Process scrcpy -ErrorAction SilentlyContinue).Count
     $index = 0
     foreach ($entry in $selected) {
         $sel = $entry.Radios | Where-Object { $_.IsChecked } | Select-Object -First 1
@@ -1067,7 +1074,7 @@ $LaunchBtn.Add_Click({
         [void]$script:Queue.Add([pscustomobject]@{
             Device  = $entry.Device
             Percent = $pct
-            Index   = $index
+            Index   = (Get-MirrorSlot -Running $running -Index $index)
         })
         $index++
     }
