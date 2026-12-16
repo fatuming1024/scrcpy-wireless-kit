@@ -73,6 +73,7 @@ A one-click Windows launcher for [scrcpy](https://github.com/Genymobile/scrcpy):
 
 - **Korean input:** keep the PC IME in English mode and switch language on the device. With Gboard, press `Ctrl+Space`; with the Samsung Keyboard, press `Shift+Space`. Or copy text on the PC and press `Ctrl+V` in the mirror window.
 - **Games (Unity, etc.)** usually ignore the mouse wheel. Use left-click drag instead.
+- When no device is found, the launcher says why (not paired, Wireless debugging off, not on this network, ...). The steps it tried are written to `%TEMP%\scrcpy-wireless-diag.log` on every refresh.
 - Debug log for the launcher: set `SCRCPY_GUI_DEBUG=1`. The log goes to `%TEMP%\scrcpy-gui-debug.log`.
 
 ### Repository layout / building
@@ -80,6 +81,9 @@ A one-click Windows launcher for [scrcpy](https://github.com/Genymobile/scrcpy):
 | Path | Purpose |
 |---|---|
 | `app/scrcpy-gui.ps1` | Launcher window |
+| `app/kit-diag.ps1` | Connection-diagnosis helpers used by the launcher (pure functions) |
+| `tests/` | Pester 5 tests for `app/kit-diag.ps1` (`Invoke-Pester tests`) |
+| `docs/specs/` | Feature specs |
 | `app/send-to-setup.ps1` | "Send to" menu setup (opened by the launcher button) |
 | `app/send-to-device.ps1` | Sends files to a device (called by the "Send to" entries) |
 | `app/start.bat` | Fallback launcher if the exe is blocked |
@@ -158,6 +162,7 @@ The kit is under the MIT License (see `LICENSE`). scrcpy is © Genymobile / Roma
 
 - **한글 입력:** PC 입력기는 영문 상태로 두고, 기기 쪽에서 한/영을 바꿉니다. Gboard는 `Ctrl+Space`, 삼성 키보드는 `Shift+Space`입니다. PC에서 복사한 뒤 미러링 창에서 `Ctrl+V`로 붙여넣어도 됩니다.
 - **게임(Unity 등)**은 대부분 마우스 휠을 무시합니다. 왼쪽 버튼을 누른 채 드래그하세요.
+- 기기를 찾지 못하면 런처가 이유(페어링 풀림, 무선 디버깅 꺼짐, 다른 네트워크 등)를 알려줍니다. 새로고침할 때마다 시도한 단계가 `%TEMP%\scrcpy-wireless-diag.log`에 기록됩니다.
 - 런처 디버그 로그: `SCRCPY_GUI_DEBUG=1`로 설정하면 `%TEMP%\scrcpy-gui-debug.log`에 기록됩니다.
 
 ### 저장소 구성 / 빌드
@@ -165,6 +170,9 @@ The kit is under the MIT License (see `LICENSE`). scrcpy is © Genymobile / Roma
 | 경로 | 용도 |
 |---|---|
 | `app/scrcpy-gui.ps1` | 런처 화면 |
+| `app/kit-diag.ps1` | 런처가 쓰는 연결 진단 함수 (순수 함수) |
+| `tests/` | `app/kit-diag.ps1`의 Pester 5 테스트 (`Invoke-Pester tests`) |
+| `docs/specs/` | 기능 스펙 |
 | `app/send-to-setup.ps1` | 보내기 메뉴 설정 (런처 버튼이 엶) |
 | `app/send-to-device.ps1` | 파일을 기기로 보내는 본체 (보내기 메뉴가 호출) |
 | `app/start.bat` | exe가 막혔을 때 쓰는 예비 실행 파일 |

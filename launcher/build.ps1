@@ -54,7 +54,8 @@ Copy-Item (Join-Path $repo 'README.md') $app
 Copy-Item (Join-Path $repo 'LICENSE') (Join-Path $app 'LICENSE-scrcpy-wireless-kit.txt')
 Copy-Item (Join-Path $PSScriptRoot 'THIRD_PARTY_NOTICES.txt') $app
 New-Item -ItemType Directory -Force (Join-Path $app 'docs') | Out-Null
-Copy-Item (Join-Path $repo 'docs\*') (Join-Path $app 'docs')
+# Only the images README.md shows; docs\specs is for developers.
+Copy-Item (Join-Path $repo 'docs\*.png') (Join-Path $app 'docs')
 
 # 4. Zip.
 $zip = Join-Path $OutDir "$name.zip"

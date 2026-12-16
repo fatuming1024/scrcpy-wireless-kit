@@ -15,6 +15,9 @@ function Invoke-Adb {
     try { & $AdbExe @Arguments 2>$null } catch { @() }
 }
 
+# Connection-diagnosis helpers (pure functions, unit-tested).
+. (Join-Path $Root 'kit-diag.ps1')
+
 # ---------------------------------------------------------------- Language
 # Order: the choice saved by the language button, then the environment
 # variable SCRCPY_LANG=ko|en, then the Windows display language (Korean on
@@ -74,6 +77,13 @@ $Strings = @{
         Starting      = '{0} 실행 중...'
         SelectOne     = '미러링할 기기를 하나 이상 선택해주세요.'
         Preparing     = '실행을 준비하고 있습니다...'
+        DiagAdbBroken      = 'adb를 시작하지 못했습니다. 다른 adb 프로그램(안드로이드 스튜디오 등)을 닫고 새로고침하세요.'
+        DiagRestartSkipped = '미러링 창이 열려 있어 다시 찾지 않았습니다. 미러링 창을 닫고 새로고침하세요.'
+        DiagUnpaired       = '{0}의 페어링이 풀렸습니다. [기기 추가]로 다시 페어링하세요.'
+        DiagOffline        = '{0}이(가) 응답하지 않습니다. 기기 화면을 켜고 새로고침하세요.'
+        DiagUnreachable    = '{0}에 연결하지 못했습니다. 기기에서 무선 디버깅을 껐다 켜 주세요.'
+        DiagDebugOff       = '기기는 네트워크에 있지만 무선 디버깅이 꺼져 있습니다. 빠른 설정 타일로 켜 주세요.'
+        DiagNotOnNetwork   = '기기가 이 네트워크에 없습니다. PC와 같은 Wi-Fi인지 확인하세요.'
     }
     en = @{
         LangBtn       = '한국어'
@@ -124,6 +134,13 @@ $Strings = @{
         Starting      = 'Starting {0}...'
         SelectOne     = 'Select at least one device to mirror.'
         Preparing     = 'Getting ready...'
+        DiagAdbBroken      = 'Could not start adb. Close other adb tools (e.g. Android Studio) and click Refresh.'
+        DiagRestartSkipped = 'A mirroring window is open, so the search was not restarted. Close it and click Refresh.'
+        DiagUnpaired       = '{0} is no longer paired. Pair it again with [Add device].'
+        DiagOffline        = '{0} is not responding. Wake the device and click Refresh.'
+        DiagUnreachable    = 'Could not connect to {0}. Turn Wireless debugging off and on again on the device.'
+        DiagDebugOff       = 'The device is on the network but Wireless debugging is off. Turn it on (Quick settings tile).'
+        DiagNotOnNetwork   = 'The device is not on this network. Check it is on the same Wi-Fi as the PC.'
     }
 }
 $Txt = if ($Lang -eq 'ko') { $Strings.ko } else { $Strings.en }
@@ -604,93 +621,187 @@ function Get-MdnsAddrs {
     }
 }
 
-# Devices reachable over adb, deduplicated by hardware serial.
+# Last IP seen per device, used to tell "Wireless debugging is off" from
+# "device is not on this network" when nothing is found.
+$LastSeenFile = Join-Path (Split-Path $LangFile) 'last.json'
+$DiagLogFile  = Join-Path $env:TEMP 'scrcpy-wireless-diag.log'
+
+function Read-LastSeen {
+    try {
+        Get-Content -LiteralPath $LastSeenFile -Raw -Encoding UTF8 -ErrorAction Stop |
+            ConvertFrom-Json -ErrorAction Stop
+    } catch { $null }
+}
+
+function Test-Ping([string]$Ip) {
+    try { (New-Object Net.NetworkInformation.Ping).Send($Ip, 800).Status -eq 'Success' } catch { $false }
+}
+
+# Devices reachable over adb, deduplicated by hardware serial, plus what each
+# search step saw and the one cause to report (docs/specs/diag-step1.md).
+# Returns {Devices, Steps, Cause, CauseArg}.
 function Get-DeviceList {
-    Invoke-Adb @('start-server') | Out-Null
+    $steps = New-Object System.Collections.ArrayList
+    $step  = { param($id, $result, $detail = '')
+               [void]$steps.Add([pscustomobject]@{ Id = $id; Result = $result; Detail = "$detail" }) }
+    $diag  = [pscustomobject]@{
+        AdbStarted = $true; ServiceCount = 0; Restart = 'not-needed'; Connects = @()
+        States = @(); FoundCount = 0; HasHistory = $false; PingOk = $null }
 
-    $services = @(Get-MdnsAddrs)
+    try {
+        & $AdbExe start-server 2>$null | Out-Null
+        $diag.AdbStarted = ($LASTEXITCODE -eq 0)
+    } catch { $diag.AdbStarted = $false }
+    & $step 'adb-start' $(if ($diag.AdbStarted) { 'ok' } else { 'fail' }) "exit=$LASTEXITCODE"
 
-    # A long-running adb server stops seeing mDNS announcements (Windows
-    # firewall drops unsolicited multicast to this adb.exe); only replies to
-    # the queries a fresh server sends at startup get through. So when
-    # nothing is listed, restart the server and poll for a few seconds.
-    # Never restart while a device is online or scrcpy is running: killing
-    # the server would drop those live connections.
-    $online  = @(Invoke-Adb @('devices') | Where-Object { "$_" -match '\sdevice$' }).Count
-    $running = @(Get-Process scrcpy -ErrorAction SilentlyContinue).Count
-    if ($services.Count -eq 0 -and $online -eq 0 -and $running -eq 0) {
-        Invoke-Adb @('kill-server') | Out-Null
-        Invoke-Adb @('start-server') | Out-Null
-        for ($i = 0; $i -lt 8 -and $services.Count -eq 0; $i++) {
-            Start-Sleep -Milliseconds 1000
-            $services = @(Get-MdnsAddrs)
-        }
-    }
-
-    foreach ($addr in $services) {
-        Invoke-Adb @('connect', $addr) | Out-Null
-    }
-
-    $found = @{}
     $order = New-Object System.Collections.ArrayList
+    if ($diag.AdbStarted) {
+        $services = @(Get-MdnsAddrs)
 
-    foreach ($line in @(Invoke-Adb @('devices'))) {
-        if ("$line" -notmatch '^(\S+)\s+device$') { continue }
-        $addr = $Matches[1]
-
-        $props = @(Invoke-Adb @('-s', $addr, 'shell',
-            "getprop ro.product.model; getprop ro.product.manufacturer; getprop ro.serialno; wm size; dumpsys window displays | grep -o 'cur=[0-9]*x[0-9]*' | head -1"))
-
-        $model  = if ($props.Count -gt 0) { "$($props[0])".Trim() } else { '' }
-        $vendor = if ($props.Count -gt 1) { "$($props[1])".Trim() } else { '' }
-        $serial = if ($props.Count -gt 2) { "$($props[2])".Trim() } else { '' }
-
-        # "wm size" is the physical (portrait) panel; "cur=" is what the display
-        # actually shows right now, which flips when the device is rotated.
-        $width = 1080; $height = 1920
-        $curW  = 0;    $curH   = 0
-        foreach ($p in $props) {
-            if ("$p" -match 'Physical size:\s*(\d+)x(\d+)') {
-                $width  = [int]$Matches[1]
-                $height = [int]$Matches[2]
-            }
-            if ("$p" -match 'cur=(\d+)x(\d+)') {
-                $curW = [int]$Matches[1]
-                $curH = [int]$Matches[2]
+        # A long-running adb server stops seeing mDNS announcements (Windows
+        # firewall drops unsolicited multicast to this adb.exe); only replies to
+        # the queries a fresh server sends at startup get through. So when
+        # nothing is listed, restart the server and poll for a few seconds.
+        # Never restart while a device is online or scrcpy is running: killing
+        # the server would drop those live connections.
+        if ($services.Count -eq 0) {
+            $online  = @(ConvertFrom-AdbDevices @(Invoke-Adb @('devices')) | Where-Object { $_.State -eq 'device' }).Count
+            $running = @(Get-Process scrcpy -ErrorAction SilentlyContinue).Count
+            if ($running -gt 0) {
+                $diag.Restart = 'skipped-scrcpy'
+            } elseif ($online -gt 0) {
+                $diag.Restart = 'skipped-online'
+            } else {
+                Invoke-Adb @('kill-server') | Out-Null
+                Invoke-Adb @('start-server') | Out-Null
+                for ($i = 0; $i -lt 8 -and $services.Count -eq 0; $i++) {
+                    Start-Sleep -Milliseconds 1000
+                    $services = @(Get-MdnsAddrs)
+                }
+                $diag.Restart = 'done'
             }
         }
-        if ($curW -le 0 -or $curH -le 0) { $curW = $width; $curH = $height }
+        $diag.ServiceCount = $services.Count
+        & $step 'mdns-scan' $(if ($services.Count -gt 0) { 'ok' } else { 'fail' }) "services=$($services.Count)"
+        & $step 'restart' $(if ($diag.Restart -like 'skipped-*') { 'skip' } else { 'ok' }) $diag.Restart
 
-        if ([string]::IsNullOrWhiteSpace($model))  { $model  = $addr }
-        if ([string]::IsNullOrWhiteSpace($serial)) { $serial = $addr }
+        $connects = @()
+        foreach ($addr in $services) {
+            $out = try { (@(& $AdbExe connect $addr 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim() } catch { "$_" }
+            $res = Get-ConnectResult $out
+            $connects += [pscustomobject]@{ Addr = $addr; Result = $res }
+            & $step 'connect' $(if ($res -in 'ok', 'already') { 'ok' } else { 'fail' }) "$addr $res - $out"
+        }
+        $diag.Connects = $connects
 
-        $isNetwork = "$addr" -match '^\d{1,3}(\.\d{1,3}){3}:\d+$'
+        $found = @{}
+        $states = @(ConvertFrom-AdbDevices @(Invoke-Adb @('devices')))
+        $diag.States = @($states | Where-Object { $_.State -ne 'device' })
+        & $step 'devices' $(if (@($states | Where-Object { $_.State -eq 'device' }).Count -gt 0) { 'ok' } else { 'fail' }) `
+            (($states | ForEach-Object { '{0}={1}' -f $_.Addr, $_.State }) -join ' ')
 
-        if ($found.ContainsKey($serial)) {
-            # Same physical device on a second transport - prefer ip:port.
-            if ($isNetwork -and -not $found[$serial].IsNetwork) {
-                $found[$serial].Addr      = $addr
-                $found[$serial].IsNetwork = $true
+        foreach ($st in @($states | Where-Object { $_.State -eq 'device' })) {
+            $addr = $st.Addr
+
+            $props = @(Invoke-Adb @('-s', $addr, 'shell',
+                "getprop ro.product.model; getprop ro.product.manufacturer; getprop ro.serialno; wm size; dumpsys window displays | grep -o 'cur=[0-9]*x[0-9]*' | head -1"))
+
+            $model  = if ($props.Count -gt 0) { "$($props[0])".Trim() } else { '' }
+            $vendor = if ($props.Count -gt 1) { "$($props[1])".Trim() } else { '' }
+            $serial = if ($props.Count -gt 2) { "$($props[2])".Trim() } else { '' }
+
+            # "wm size" is the physical (portrait) panel; "cur=" is what the display
+            # actually shows right now, which flips when the device is rotated.
+            $width = 1080; $height = 1920
+            $curW  = 0;    $curH   = 0
+            foreach ($p in $props) {
+                if ("$p" -match 'Physical size:\s*(\d+)x(\d+)') {
+                    $width  = [int]$Matches[1]
+                    $height = [int]$Matches[2]
+                }
+                if ("$p" -match 'cur=(\d+)x(\d+)') {
+                    $curW = [int]$Matches[1]
+                    $curH = [int]$Matches[2]
+                }
             }
-            continue
-        }
+            if ($curW -le 0 -or $curH -le 0) { $curW = $width; $curH = $height }
 
-        $dev = [pscustomobject]@{
-            Addr      = $addr
-            Serial    = $serial
-            Model     = $model
-            Vendor    = $vendor
-            Width     = $width
-            Height    = $height
-            CurWidth  = $curW
-            CurHeight = $curH
-            IsNetwork = [bool]$isNetwork
+            if ([string]::IsNullOrWhiteSpace($model))  { $model  = $addr }
+            if ([string]::IsNullOrWhiteSpace($serial)) { $serial = $addr }
+
+            $isNetwork = "$addr" -match '^\d{1,3}(\.\d{1,3}){3}:\d+$'
+
+            if ($found.ContainsKey($serial)) {
+                # Same physical device on a second transport - prefer ip:port.
+                if ($isNetwork -and -not $found[$serial].IsNetwork) {
+                    $found[$serial].Addr      = $addr
+                    $found[$serial].IsNetwork = $true
+                }
+                continue
+            }
+
+            $dev = [pscustomobject]@{
+                Addr      = $addr
+                Serial    = $serial
+                Model     = $model
+                Vendor    = $vendor
+                Width     = $width
+                Height    = $height
+                CurWidth  = $curW
+                CurHeight = $curH
+                IsNetwork = [bool]$isNetwork
+            }
+            $found[$serial] = $dev
+            [void]$order.Add($dev)
         }
-        $found[$serial] = $dev
-        [void]$order.Add($dev)
     }
 
-    @($order.ToArray())
+    # Remember where each device was; when nothing is found, ping the last
+    # known IPs to tell "debugging off" from "not on this network".
+    $diag.FoundCount = $order.Count
+    $lastSeen = Merge-LastSeen (Read-LastSeen) @($order.ToArray()) (Get-Date)
+    $diag.HasHistory = $lastSeen.Count -gt 0
+    if ($order.Count -gt 0) {
+        try {
+            New-Item -ItemType Directory -Force (Split-Path $LastSeenFile) | Out-Null
+            Set-Content -LiteralPath $LastSeenFile -Value ($lastSeen | ConvertTo-Json) -Encoding UTF8 -ErrorAction Stop
+        } catch {}
+    } elseif ($diag.AdbStarted -and $diag.ServiceCount -eq 0 -and $diag.HasHistory -and $diag.Restart -ne 'skipped-scrcpy') {
+        $ips = @(Get-RecentIps $lastSeen)
+        $diag.PingOk = $false
+        foreach ($ip in $ips) { if (Test-Ping $ip) { $diag.PingOk = $true; break } }
+        & $step 'last-ping' $(if ($diag.PingOk) { 'ok' } else { 'fail' }) ($ips -join ' ')
+    }
+
+    $cause = Resolve-DiagCause $diag
+    & $step 'cause' $cause.Cause $cause.Arg
+
+    try {
+        Set-Content -LiteralPath $DiagLogFile -Encoding UTF8 -ErrorAction Stop -Value (
+            @('scrcpy Wireless Kit v{0} - {1}' -f $KitVersion, (Get-Date -Format 's')) +
+            @($steps | ForEach-Object { '{0,-10} {1,-6} {2}' -f $_.Id, $_.Result, $_.Detail }))
+    } catch {}
+
+    [pscustomobject]@{
+        Devices  = @($order.ToArray())
+        Steps    = @($steps.ToArray())
+        Cause    = $cause.Cause
+        CauseArg = $cause.Arg
+    }
+}
+
+# Status-box text for a cause, or $null when there is nothing to report.
+function Get-DiagMessage {
+    param($Result)
+    switch ($Result.Cause) {
+        'None'      { return $null }
+        'NoHistory' { return $Txt.NotFound }
+        default {
+            $fmt = $Txt["Diag$($Result.Cause)"]
+            if ($fmt) { return ($fmt -f $Result.CauseArg) }
+            return $Txt.NotFound
+        }
+    }
 }
 
 # ---------------------------------------------------------------- launching
@@ -825,12 +936,14 @@ function Update-DeviceCards {
 
     Set-Status $Txt.Searching
     Sync-Ui
-    $devices = @(Get-DeviceList)
+    $result  = Get-DeviceList
+    $devices = @($result.Devices)
+    $diagMsg = Get-DiagMessage $result
 
     if ($devices.Count -eq 0) {
         [void]$DeviceList.Children.Add([Windows.Markup.XamlReader]::Parse($emptyXaml))
         $SubText.Text = $Txt.SubDefault
-        Set-Status $Txt.NotFound
+        Set-Status $(if ($diagMsg) { $diagMsg } else { $Txt.NotFound })
         Set-Busy $false
         return
     }
@@ -888,7 +1001,8 @@ function Update-DeviceCards {
     }
 
     $SubText.Text = $Txt.FoundN -f $devices.Count
-    Set-Status $null
+    # Usually $null; set when another device lost its pairing or went offline.
+    Set-Status $diagMsg
     Set-Busy $false
 }
 
