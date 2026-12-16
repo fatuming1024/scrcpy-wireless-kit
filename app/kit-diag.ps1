@@ -1,4 +1,5 @@
-﻿# Connection-diagnosis helpers for scrcpy-gui.ps1 (spec: docs/specs/diag-step1.md).
+﻿# Pure helpers for scrcpy-gui.ps1: connection diagnosis (spec:
+# docs/specs/diag-step1.md) and mirror-window placement.
 # Pure functions only - no adb, no WPF, no file access - so tests\Diag.Tests.ps1
 # can load this file directly on any machine.
 # Saved as UTF-8 with BOM like the other kit scripts.
@@ -57,6 +58,16 @@ function Resolve-DiagCause {
     if (-not $Diag.HasHistory)              { return (& $r 'NoHistory') }
     if ($Diag.PingOk)                       { return (& $r 'DebugOff') }
     & $r 'NotOnNetwork'
+}
+
+# ---------------------------------------------------------------- launching
+
+# Cascade slot for a new mirror window: after the $Running windows already
+# open, wrapping every $Wrap so windows never march off the screen.
+function Get-MirrorSlot {
+    param([int]$Running, [int]$Index, [int]$Wrap = 10)
+    if ($Wrap -lt 1) { $Wrap = 1 }
+    ([Math]::Max(0, $Running) + [Math]::Max(0, $Index)) % $Wrap
 }
 
 # ---------------------------------------------------------------- last.json
