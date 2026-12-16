@@ -1,8 +1,9 @@
 # 스펙: 기기 목록 연결 진단 (1단계)
 
-- 상태: 합의됨, 구현 전
+- 상태: 구현됨, Windows 실기기 확인 전
 - 대상 버전: v1.2
-- 변경 파일: `app/scrcpy-gui.ps1` (새 저장 파일: `%APPDATA%\scrcpy-wireless-kit\last.json`)
+- 변경 파일: `app/scrcpy-gui.ps1`, 새 파일 `app/kit-diag.ps1`(순수 함수), `tests/Diag.Tests.ps1`
+- 새 저장 파일: `%APPDATA%\scrcpy-wireless-kit\last.json`
 
 ## 목표
 
@@ -43,18 +44,21 @@
 
 ## 3. 원인 결정 규칙
 
-위에서부터 처음 맞는 규칙을 적용한다.
+위에서부터 처음 맞는 규칙을 적용한다. 특정 기기의 문제(`Unpaired`, `Offline`)를 먼저 본다.
+그래서 다른 기기를 찾은 경우에도 페어링이 풀린 기기가 있으면 알린다.
+`unauthorized`나 `offline` 상태의 기기는 모델명을 읽을 수 없어, 메시지에는 주소를 넣는다.
 
-| 원인 | 조건 | 메시지 (ko) | 메시지 (en) |
-|---|---|---|---|
-| `AdbBroken` | 1단계 실패 | adb를 시작하지 못했습니다. 다른 adb 프로그램(안드로이드 스튜디오 등)을 닫고 새로고침하세요. | Could not start adb. Close other adb tools (e.g. Android Studio) and click Refresh. |
-| `RestartSkipped` | 서비스 0개, `restart = skipped-scrcpy` | 미러링 창이 열려 있어 다시 찾지 않았습니다. 미러링 창을 닫고 새로고침하세요. | A mirroring window is open, so the search was not restarted. Close it and click Refresh. |
-| `Unpaired` | 연결 결과가 `auth` 또는 상태가 `unauthorized` | {기기}의 페어링이 풀렸습니다. [기기 추가]로 다시 페어링하세요. | {device} is no longer paired. Pair it again with [Add device]. |
-| `Offline` | 상태가 `offline` | {기기}가 응답하지 않습니다. 기기 화면을 켜고 새로고침하세요. | {device} is not responding. Wake the device and click Refresh. |
-| `Unreachable` | 서비스는 있는데 연결 실패 | {주소}에 연결하지 못했습니다. 기기에서 무선 디버깅을 껐다 켜 주세요. | Could not connect to {address}. Turn Wireless debugging off and on again on the device. |
-| `DebugOff` | 서비스 0개, 마지막 IP가 ping에 응답 | 기기는 네트워크에 있지만 무선 디버깅이 꺼져 있습니다. 빠른 설정 타일로 켜 주세요. | The device is on the network but Wireless debugging is off. Turn it on (Quick settings tile). |
-| `NotOnNetwork` | 서비스 0개, ping 응답 없음 | 기기가 이 네트워크에 없습니다. PC와 같은 Wi-Fi인지 확인하세요. | The device is not on this network. Check it is on the same Wi-Fi as the PC. |
-| `NoHistory` | 서비스 0개, 연결 이력 없음 | 기존 빈 화면 안내 유지 | Existing empty-list text |
+| 순서 | 원인 | 조건 | 메시지 (ko) | 메시지 (en) |
+|---|---|---|---|---|
+| 1 | `AdbBroken` | 1단계 실패 | adb를 시작하지 못했습니다. 다른 adb 프로그램(안드로이드 스튜디오 등)을 닫고 새로고침하세요. | Could not start adb. Close other adb tools (e.g. Android Studio) and click Refresh. |
+| 2 | `Unpaired` | 연결 결과가 `auth` 또는 상태가 `unauthorized` | {주소}의 페어링이 풀렸습니다. [기기 추가]로 다시 페어링하세요. | {address} is no longer paired. Pair it again with [Add device]. |
+| 3 | `Offline` | 상태가 `offline` | {주소}이(가) 응답하지 않습니다. 기기 화면을 켜고 새로고침하세요. | {address} is not responding. Wake the device and click Refresh. |
+| 4 | `None` | 기기를 1대 이상 찾음 | (표시 없음) | (none) |
+| 5 | `Unreachable` | 서비스는 있는데 연결 실패 | {주소}에 연결하지 못했습니다. 기기에서 무선 디버깅을 껐다 켜 주세요. | Could not connect to {address}. Turn Wireless debugging off and on again on the device. |
+| 6 | `RestartSkipped` | 서비스 0개, `restart = skipped-scrcpy` | 미러링 창이 열려 있어 다시 찾지 않았습니다. 미러링 창을 닫고 새로고침하세요. | A mirroring window is open, so the search was not restarted. Close it and click Refresh. |
+| 7 | `NoHistory` | 서비스 0개, 연결 이력 없음 | 기존 "기기를 찾지 못했습니다." 유지 | Existing "No device found." |
+| 8 | `DebugOff` | 서비스 0개, 마지막 IP가 ping에 응답 | 기기는 네트워크에 있지만 무선 디버깅이 꺼져 있습니다. 빠른 설정 타일로 켜 주세요. | The device is on the network but Wireless debugging is off. Turn it on (Quick settings tile). |
+| 9 | `NotOnNetwork` | 서비스 0개, ping 응답 없음 | 기기가 이 네트워크에 없습니다. PC와 같은 Wi-Fi인지 확인하세요. | The device is not on this network. Check it is on the same Wi-Fi as the PC. |
 
 문자열 키: `DiagAdbBroken`, `DiagRestartSkipped`, `DiagUnpaired`, `DiagOffline`, `DiagUnreachable`, `DiagDebugOff`, `DiagNotOnNetwork` (`$Strings.ko`, `$Strings.en` 둘 다).
 
@@ -80,7 +84,9 @@
 
 ## 6. 순수 함수와 테스트
 
-나중에 `app/kit-core.psm1`로 옮길 수 있게, adb와 WPF를 호출하지 않는 함수로 만든다.
+adb, WPF, 파일을 건드리지 않는 함수로 `app/kit-diag.ps1`에 둔다. `scrcpy-gui.ps1`은 이 파일을 dot-source한다.
+나중에 `app/kit-core.psm1`로 합칠 수 있다. 테스트: `Invoke-Pester tests` (Pester 5).
+`last.json` 병합(`Merge-LastSeen`)과 최근 IP 목록(`Get-RecentIps`)도 같은 파일에 두고 테스트한다.
 
 | 함수 | 입력 → 출력 | 테스트 픽스처 |
 |---|---|---|
