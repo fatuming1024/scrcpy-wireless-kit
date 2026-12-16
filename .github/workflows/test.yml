@@ -31,8 +31,8 @@ jobs:
         run: |
           [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
           Install-PackageProvider NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser | Out-Null
-          Install-Module Pester -MinimumVersion 5.5.0 -Force -SkipPublisherCheck -Scope CurrentUser
-          Import-Module Pester -MinimumVersion 5.5.0
+          Install-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.99.99 -Force -SkipPublisherCheck -Scope CurrentUser
+          Import-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.99.99
           "Pester $((Get-Module Pester).Version)"
 
       - name: Parse every script
@@ -59,7 +59,7 @@ jobs:
 
       - name: Unit tests
         run: |
-          Import-Module Pester -MinimumVersion 5.5.0
+          Import-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.99.99
           $r = Invoke-Pester -Path tests -PassThru -Output Detailed
           "passed=$($r.PassedCount) failed=$($r.FailedCount)"
           if ($r.FailedCount -gt 0 -or $r.PassedCount -eq 0) { exit 1 }
@@ -68,7 +68,7 @@ jobs:
       # expectation flipped and require Pester to report a failure.
       - name: Sanity check - a broken test must fail
         run: |
-          Import-Module Pester -MinimumVersion 5.5.0
+          Import-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.99.99
           $tmp = Join-Path $env:RUNNER_TEMP 'neg'
           New-Item -ItemType Directory -Force (Join-Path $tmp 'app'), (Join-Path $tmp 'tests') | Out-Null
           Copy-Item app\kit-diag.ps1 (Join-Path $tmp 'app')
@@ -79,3 +79,6 @@ jobs:
           $r = Invoke-Pester -Path (Join-Path $tmp 'tests') -PassThru -Output None
           "broken copy: passed=$($r.PassedCount) failed=$($r.FailedCount)"
           if ($r.FailedCount -lt 1) { throw 'a deliberately broken test was NOT detected' }
+          # Pester leaves LASTEXITCODE = failed count, which the runner would
+          # turn into a failed step; here a failure is the expected result.
+          exit 0
