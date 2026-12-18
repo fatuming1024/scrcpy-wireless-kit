@@ -14,6 +14,7 @@ if (-not $Label) { $Label = $Serial }
 
 $Target = '/sdcard/Download/'
 $AdbExe = Join-Path $PSScriptRoot 'adb.exe'
+. (Join-Path $PSScriptRoot 'kit-diag.ps1')   # Get-AlternateName
 $env:ADB_MDNS_OPENSCREEN = '1'
 
 # Messages: Korean on Korean Windows, English otherwise; the launcher's language button overrides both.
@@ -95,19 +96,37 @@ if (-not $addr) {
 Write-Host ((L '연결됨: ' 'Connected: ') + $addr) -ForegroundColor Green
 Write-Host ""
 
+function Test-RemoteExists([string]$Path) {
+    "$(Invoke-Adb @('-s', $addr, 'shell', "[ -e '$(Quote-Sh $Path)' ] && echo y"))".Trim() -eq 'y'
+}
+
+# A name in $Target that nothing on the device uses yet: the name itself, or
+# "name (2).ext", "name (3).ext", ... Checked one by one with the name as an
+# argument: reading a device listing back would garble Korean names on
+# Windows PowerShell 5.1 and miss the clash. $null if 2..100 are all taken.
+function Find-FreeName([string]$Name, [switch]$Folder) {
+    if (-not (Test-RemoteExists ($Target + $Name))) { return $Name }
+    for ($n = 2; $n -le 100; $n++) {
+        $alt = Get-AlternateName $Name $n -Folder:$Folder
+        if (-not (Test-RemoteExists ($Target + $alt))) { return $alt }
+    }
+    $null
+}
+
 $ok = 0; $fail = @()
 foreach ($p in $Paths) {
-    $name = Split-Path $p -Leaf
-    Write-Host "→ $name"
-    if (Test-Path -LiteralPath $p -PathType Container) {
+    $name     = Split-Path $p -Leaf
+    $isFolder = Test-Path -LiteralPath $p -PathType Container
+    # Never overwrite what is already on the device.
+    $free = Find-FreeName $name -Folder:$isFolder
+    if (-not $free) { Write-Host "→ $name"; $fail += $name; continue }
+    if ($free -ne $name) { Write-Host "→ $name → $free" } else { Write-Host "→ $name" }
+
+    if ($isFolder) {
         # adb hangs when the REMOTE directory name is non-ASCII (e.g. Korean),
         # so push under an ASCII temp name and rename it on the device.
         $tmp   = $Target + '.sendto_tmp_' + [guid]::NewGuid().ToString('N').Substring(0, 8)
-        $final = $Target + $name
-        $n = 2
-        while ("$(Invoke-Adb @('-s', $addr, 'shell', "[ -e '$(Quote-Sh $final)' ] && echo y"))".Trim() -eq 'y') {
-            $final = "$Target$name ($n)"; $n++
-        }
+        $final = $Target + $free
         & $AdbExe -s $addr push $p $tmp
         $code = $LASTEXITCODE
         if ($code -eq 0) {
@@ -117,7 +136,7 @@ foreach ($p in $Paths) {
     } else {
         # Always pass the full remote path: adb fails ("Is a directory") when a
         # non-ASCII file is pushed to a bare directory target.
-        & $AdbExe -s $addr push $p ($Target + $name)
+        & $AdbExe -s $addr push $p ($Target + $free)
         $code = $LASTEXITCODE
     }
     if ($code -eq 0) { $ok++ } else { $fail += $name }

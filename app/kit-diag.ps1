@@ -1,5 +1,6 @@
-﻿# Pure helpers for scrcpy-gui.ps1: connection diagnosis (spec:
-# docs/specs/diag-step1.md) and mirror-window placement.
+﻿# Pure helpers for scrcpy-gui.ps1 and send-to-device.ps1: connection
+# diagnosis (spec: docs/specs/diag-step1.md), send-to file names
+# (docs/specs/s3-no-overwrite.md) and mirror-window placement.
 # Pure functions only - no adb, no WPF, no file access - so tests\Diag.Tests.ps1
 # can load this file directly on any machine.
 # Saved as UTF-8 with BOM like the other kit scripts.
@@ -58,6 +59,19 @@ function Resolve-DiagCause {
     if (-not $Diag.HasHistory)              { return (& $r 'NoHistory') }
     if ($Diag.PingOk)                       { return (& $r 'DebugOff') }
     & $r 'NotOnNetwork'
+}
+
+# ---------------------------------------------------------------- send to
+
+# The name to try when $Name already exists on the device: "photo.jpg" ->
+# "photo (2).jpg", "README" -> "README (2)", folder "Photos" -> "Photos (2)".
+# The number goes before the last extension, like Windows Explorer; a name
+# that only starts with a dot (".nomedia") has no extension.
+function Get-AlternateName {
+    param([string]$Name, [int]$Number, [switch]$Folder)
+    $dot = $Name.LastIndexOf('.')
+    if ($Folder -or $dot -le 0) { return "$Name ($Number)" }
+    '{0} ({1}){2}' -f $Name.Substring(0, $dot), $Number, $Name.Substring($dot)
 }
 
 # ---------------------------------------------------------------- launching

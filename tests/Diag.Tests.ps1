@@ -1,4 +1,4 @@
-﻿# Pester 5 tests for app/kit-diag.ps1 (spec: docs/specs/diag-step1.md).
+﻿# Pester 5 tests for app/kit-diag.ps1 (specs: docs/specs/).
 #   Invoke-Pester tests
 # No adb, device or WPF needed.
 
@@ -102,6 +102,29 @@ Describe 'Resolve-DiagCause' {
     }
     It 'NotOnNetwork when the last IP does not answer' {
         (Resolve-DiagCause (New-Diag @{ Restart = 'done'; HasHistory = $true; PingOk = $false })).Cause | Should -Be 'NotOnNetwork'
+    }
+}
+
+Describe 'Get-AlternateName' {
+    It 'puts the number before the extension' {
+        Get-AlternateName 'photo.jpg' 2 | Should -Be 'photo (2).jpg'
+        Get-AlternateName 'photo.jpg' 3 | Should -Be 'photo (3).jpg'
+    }
+    It 'works with Korean names' {
+        Get-AlternateName '사진.png' 2 | Should -Be '사진 (2).png'
+    }
+    It 'appends to a name without an extension' {
+        Get-AlternateName 'README' 2 | Should -Be 'README (2)'
+    }
+    It 'treats a leading dot as part of the name' {
+        Get-AlternateName '.nomedia' 2 | Should -Be '.nomedia (2)'
+    }
+    It 'uses only the last extension' {
+        Get-AlternateName 'a.tar.gz' 2 | Should -Be 'a.tar (2).gz'
+    }
+    It 'never splits a folder name' {
+        Get-AlternateName 'v1.2' 2 -Folder | Should -Be 'v1.2 (2)'
+        Get-AlternateName 'Photos' 2 -Folder | Should -Be 'Photos (2)'
     }
 }
 

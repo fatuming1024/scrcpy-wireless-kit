@@ -64,7 +64,7 @@ A one-click Windows launcher for [scrcpy](https://github.com/Genymobile/scrcpy):
 ### Sending files
 
 - Right-click a file or folder → **Send to → "Send to &lt;name&gt;"**. On Windows 11, choose *Show more options* first.
-- Files land in `/sdcard/Download/` on the device. A folder with a name that already exists gets ` (2)` added.
+- Files land in `/sdcard/Download/` on the device. Nothing already there is overwritten: if the name is taken, ` (2)`, ` (3)`, ... is added (`photo.jpg` → `photo (2).jpg`, folder `Photos` → `Photos (2)`).
 - Korean and other non-ASCII file and folder names are supported. The script works around two `adb push` bugs with such names.
 - After pairing a new device, click **"Send-to menu"** → `1` again. To remove the entries, choose `2`.
 - Alternative: drag files onto an open scrcpy window. This is built into scrcpy, and `.apk` files are installed instead of copied.
@@ -153,7 +153,7 @@ The kit is under the MIT License (see `LICENSE`). scrcpy is © Genymobile / Roma
 ### 파일 보내기
 
 - 파일이나 폴더를 우클릭 → **보내기 → "&lt;이름&gt;에 보내기"**를 누릅니다. Windows 11에서는 먼저 *추가 옵션 표시*를 누르세요.
-- 기기의 `/sdcard/Download/`에 저장됩니다. 같은 이름의 폴더가 이미 있으면 이름 뒤에 ` (2)`가 붙습니다.
+- 기기의 `/sdcard/Download/`에 저장됩니다. 이미 있는 파일은 덮어쓰지 않습니다. 같은 이름이 있으면 ` (2)`, ` (3)`, ...이 붙습니다(`사진.jpg` → `사진 (2).jpg`, 폴더 `Photos` → `Photos (2)`).
 - 한글 파일 이름과 폴더 이름도 됩니다. `adb push`에는 한글 이름 관련 버그가 2가지 있는데, 스크립트가 이를 피해 갑니다.
 - 기기를 새로 페어링했으면 **"보내기 메뉴 설정"** → `1`을 다시 누르세요. 메뉴를 지우려면 `2`를 고릅니다.
 - 다른 방법: 열려 있는 scrcpy 창에 파일을 끌어다 놓아도 됩니다(scrcpy 기본 기능). `.apk` 파일은 복사되지 않고 바로 설치됩니다.

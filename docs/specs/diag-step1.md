@@ -1,6 +1,6 @@
 # 스펙: 기기 목록 연결 진단 (1단계)
 
-- 상태: 구현됨, Windows 실기기 확인 전
+- 상태: 구현 및 Windows 실기기 확인 완료 (2026-12-18)
 - 대상 버전: v1.2
 - 변경 파일: `app/scrcpy-gui.ps1`, 새 파일 `app/kit-diag.ps1`(순수 함수), `tests/Diag.Tests.ps1`
 - 새 저장 파일: `%APPDATA%\scrcpy-wireless-kit\last.json`
