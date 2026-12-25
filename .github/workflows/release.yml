@@ -2,14 +2,14 @@ name: release
 
 # Builds scrcpy-wireless-kit-v<version>-win64.zip on Windows and attaches it
 # to a DRAFT release. Nothing is public until someone presses Publish.
-#   Actions > release > Run workflow (on main), version e.g. 1.1.4
+#   Actions > release > Run workflow (on main), version e.g. 1.1.5
 # Needs: app\scrcpy-gui.ps1 KitVersion = version (build.ps1 checks it) and
 # docs\release-notes\v<version>.md (the release text).
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version without the v, e.g. 1.1.4'
+        description: 'Version without the v, e.g. 1.1.5'
         required: true
 
 permissions:

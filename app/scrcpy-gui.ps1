@@ -148,7 +148,7 @@ $Txt = if ($Lang -eq 'ko') { $Strings.ko } else { $Strings.en }
 # Replace @@Key@@ tokens in XAML with the chosen language's text.
 # Shown in the window's top-left corner. launcher\build.ps1 refuses to build
 # a release whose -Version differs from this.
-$KitVersion = '1.1.4'
+$KitVersion = '1.1.5'
 
 function Expand-Text([string]$s) {
     $s = $s.Replace('@@KitVersion@@', $KitVersion)
@@ -622,10 +622,82 @@ function Get-MdnsAddrs {
     }
 }
 
+# Asks the network for wireless-debugging services ourselves, like the pairing
+# code does: a multicast query that requests unicast replies, which the
+# Windows firewall lets back in. Used when adb's own list is empty, so finding
+# a device needs no adb restart (which mirrors that are open would block).
+# Sent once per IPv4 interface so a VPN or virtual adapter cannot swallow it.
+# Returns "ip:port" strings (docs/specs/mdns-direct.md).
+function Find-MdnsDirect {
+    param([int]$WaitMs = 1500)
+    $sockets = New-Object System.Collections.ArrayList
+    $replies = New-Object System.Collections.ArrayList
+    $send = { param([byte[]]$q) foreach ($s in $sockets) { try { [void]$s.Send($q, $q.Length, '224.0.0.251', 5353) } catch {} } }
+    $collect = {
+        param([int]$ms)
+        $until = (Get-Date).AddMilliseconds($ms)
+        while ((Get-Date) -lt $until) {
+            $got = $false
+            foreach ($s in $sockets) {
+                try {
+                    while ($s.Available -gt 0) {
+                        $ep = New-Object Net.IPEndPoint ([Net.IPAddress]::Any, 0)
+                        $data = $s.Receive([ref]$ep)
+                        [void]$replies.Add([pscustomobject]@{ Source = $ep.Address.ToString(); Bytes = $data })
+                        $got = $true
+                    }
+                } catch {}
+            }
+            if (-not $got) { Start-Sleep -Milliseconds 50 }
+        }
+    }
+    try {
+        $locals = @(try {
+            [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
+                Where-Object { $_.OperationalStatus -eq 'Up' -and $_.SupportsMulticast -and
+                               $_.NetworkInterfaceType -ne [Net.NetworkInformation.NetworkInterfaceType]::Loopback } |
+                ForEach-Object { $_.GetIPProperties().UnicastAddresses } |
+                Where-Object { $_.Address.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork } |
+                ForEach-Object { $_.Address }
+        } catch {})
+        if ($locals.Count -eq 0) { $locals = @([Net.IPAddress]::Any) }
+        foreach ($la in $locals) {
+            $u = $null
+            try {
+                $u = New-Object Net.Sockets.UdpClient (New-Object Net.IPEndPoint ($la, 0))
+                if (-not $la.Equals([Net.IPAddress]::Any)) {
+                    $u.Client.SetSocketOption([Net.Sockets.SocketOptionLevel]::IP,
+                        [Net.Sockets.SocketOptionName]::MulticastInterface, $la.GetAddressBytes())
+                }
+                [void]$sockets.Add($u)
+            } catch { if ($u) { $u.Close() } }
+        }
+
+        & $send (New-MdnsQuery '_adb-tls-connect._tcp.local' -Type 12 -Unicast)
+        & $collect $WaitMs
+        $r = Get-MdnsConnectAddrs @($replies.ToArray())
+        # Some devices answer the PTR question with the instance name only;
+        # ask each of those for its SRV record (the port).
+        if ($r.Pending.Count -gt 0) {
+            foreach ($name in $r.Pending) { & $send (New-MdnsQuery $name -Type 33 -Unicast) }
+            & $collect 1000
+            $r = Get-MdnsConnectAddrs @($replies.ToArray())
+        }
+        @($r.Addrs)
+    } catch {
+        @()
+    } finally {
+        foreach ($s in $sockets) { try { $s.Close() } catch {} }
+    }
+}
+
 # Last IP seen per device, used to tell "Wireless debugging is off" from
 # "device is not on this network" when nothing is found.
 $LastSeenFile = Join-Path (Split-Path $LangFile) 'last.json'
 $DiagLogFile  = Join-Path $env:TEMP 'scrcpy-wireless-diag.log'
+# Copy of the last refresh that found no device (or hit a device problem):
+# the main log is overwritten by the next, successful refresh.
+$DiagFailFile = Join-Path $env:TEMP 'scrcpy-wireless-diag-fail.log'
 
 function Read-LastSeen {
     try {
@@ -661,8 +733,16 @@ function Get-DeviceList {
 
         # A long-running adb server stops seeing mDNS announcements (Windows
         # firewall drops unsolicited multicast to this adb.exe); only replies to
-        # the queries a fresh server sends at startup get through. So when
-        # nothing is listed, restart the server and poll for a few seconds.
+        # queries get through. So when nothing is listed, first send our own
+        # query (no restart needed, open mirrors are not touched).
+        $direct = 'not-needed'
+        if ($services.Count -eq 0) {
+            $services = @(Find-MdnsDirect)
+            $direct = if ($services.Count -gt 0) { 'ok' } else { 'fail' }
+        }
+        & $step 'mdns-direct' $(if ($direct -eq 'not-needed') { 'skip' } else { $direct }) $(if ($direct -eq 'not-needed') { $direct } else { "$direct $($services -join ' ')" })
+
+        # Still nothing: restart the server and poll for a few seconds.
         # Never restart while a device is online or scrcpy is running: killing
         # the server would drop those live connections.
         if ($services.Count -eq 0) {
@@ -697,6 +777,14 @@ function Get-DeviceList {
 
         $found = @{}
         $states = @(ConvertFrom-AdbDevices @(Invoke-Adb @('devices')))
+        # After Wireless debugging is turned off and on, the old ip:port stays
+        # listed as offline next to the new one. Drop it instead of warning.
+        $stale = @(Get-StaleTransports $states)
+        foreach ($a in $stale) { Invoke-Adb @('disconnect', $a) | Out-Null }
+        if ($stale.Count -gt 0) {
+            & $step 'stale' 'ok' ($stale -join ' ')
+            $states = @($states | Where-Object { $stale -notcontains $_.Addr })
+        }
         $diag.States = @($states | Where-Object { $_.State -ne 'device' })
         & $step 'devices' $(if (@($states | Where-Object { $_.State -eq 'device' }).Count -gt 0) { 'ok' } else { 'fail' }) `
             (($states | ForEach-Object { '{0}={1}' -f $_.Addr, $_.State }) -join ' ')
@@ -778,9 +866,12 @@ function Get-DeviceList {
     & $step 'cause' $cause.Cause $cause.Arg
 
     try {
-        Set-Content -LiteralPath $DiagLogFile -Encoding UTF8 -ErrorAction Stop -Value (
-            @('scrcpy Wireless Kit v{0} - {1}' -f $KitVersion, (Get-Date -Format 's')) +
-            @($steps | ForEach-Object { '{0,-10} {1,-6} {2}' -f $_.Id, $_.Result, $_.Detail }))
+        $logLines = @('scrcpy Wireless Kit v{0} - {1}' -f $KitVersion, (Get-Date -Format 's')) +
+                    @($steps | ForEach-Object { '{0,-10} {1,-6} {2}' -f $_.Id, $_.Result, $_.Detail })
+        Set-Content -LiteralPath $DiagLogFile -Encoding UTF8 -ErrorAction Stop -Value $logLines
+        if ($cause.Cause -ne 'None') {
+            Set-Content -LiteralPath $DiagFailFile -Encoding UTF8 -ErrorAction Stop -Value $logLines
+        }
     } catch {}
 
     [pscustomobject]@{
