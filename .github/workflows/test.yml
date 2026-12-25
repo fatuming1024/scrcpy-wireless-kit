@@ -82,3 +82,50 @@ jobs:
           # Pester leaves LASTEXITCODE = failed count, which the runner would
           # turn into a failed step; here a failure is the expected result.
           exit 0
+
+      # Builds scrcpy-wireless.exe and runs it on a stub GUI script that has
+      # the downloaded-file mark, to prove the in-process PowerShell host
+      # works: script paths, STA thread, execution policy, relaunch variable.
+      - name: Launcher - build and run on a stub script
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'launcher'
+          $app = Join-Path $dir 'app'
+          New-Item -ItemType Directory -Force $app | Out-Null
+          $exe = Join-Path $dir 'scrcpy-wireless.exe'
+          & .\launcher\compile-launcher.ps1 -Out $exe
+          Set-Content (Join-Path $app 'adb.exe') '' -Encoding ASCII
+          $gui = Join-Path $app 'scrcpy-gui.ps1'
+          Set-Content $gui -Encoding UTF8 -Value @(
+            'Add-Type -AssemblyName PresentationFramework'
+            '[ordered]@{'
+            '  Root      = $PSScriptRoot'
+            '  Path      = $PSCommandPath'
+            '  MyPath    = $MyInvocation.MyCommand.Path'
+            '  Apartment = [Threading.Thread]::CurrentThread.GetApartmentState().ToString()'
+            '  Launcher  = $env:SCRCPY_KIT_LAUNCHER'
+            '  Cwd       = (Get-Location).Path'
+            '  Job       = (Start-Job { 6 * 7 } | Receive-Job -Wait -AutoRemoveJob)'
+            '} | ConvertTo-Json | Set-Content (Join-Path $PSScriptRoot ''out.json'') -Encoding UTF8')
+          Set-Content $gui -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+          # Without the launcher's own Bypass, AllSigned + the mark must block
+          # the stub. It warns (as an error) when a narrower scope overrides it.
+          try { Set-ExecutionPolicy AllSigned -Scope CurrentUser -Force } catch { }
+          if ((Get-ExecutionPolicy -Scope CurrentUser) -ne 'AllSigned') { throw 'could not set AllSigned' }
+          Remove-Item Env:PSExecutionPolicyPreference -ErrorAction SilentlyContinue
+          try {
+            $p = Start-Process $exe -PassThru
+            $null = $p.Handle   # keeps ExitCode readable after exit
+            if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'launcher did not exit (error dialog?)' }
+          } finally { try { Set-ExecutionPolicy Undefined -Scope CurrentUser -Force } catch { } }
+          if ($p.ExitCode -ne 0) { throw "launcher exit code $($p.ExitCode)" }
+          $o = Get-Content (Join-Path $app 'out.json') -Raw | ConvertFrom-Json
+          $o | Format-List | Out-String
+          if ($o.Root -ne $app)           { throw 'PSScriptRoot wrong' }
+          if ($o.Path -ne $gui)           { throw 'PSCommandPath wrong' }
+          if ($o.MyPath -ne $gui)         { throw 'MyInvocation path wrong' }
+          if ($o.Apartment -ne 'STA')     { throw 'not STA' }
+          if ($o.Launcher -ne $exe)       { throw 'SCRCPY_KIT_LAUNCHER wrong' }
+          if ($o.Cwd -ne $app)            { throw 'working folder wrong' }
+          if ($o.Job -ne 42)              { throw 'Start-Job (pairing) failed' }
+          $s = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($exe))
+          if ($s -match 'powershell\.exe|WindowStyle') { throw 'exe still names powershell.exe' }

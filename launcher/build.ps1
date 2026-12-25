@@ -29,13 +29,7 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $app | Out-Null
 
 # 1. Launcher exe with the icon.
-$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
-& $csc /nologo /target:winexe /platform:anycpu /optimize+ `
-    "/win32icon:$(Join-Path $PSScriptRoot 'app.ico')" `
-    "/out:$(Join-Path $stage 'scrcpy-wireless.exe')" `
-    /r:System.Windows.Forms.dll (Join-Path $PSScriptRoot 'Launcher.cs')
-if ($LASTEXITCODE -ne 0) { throw 'csc failed' }
+& (Join-Path $PSScriptRoot 'compile-launcher.ps1') -Out (Join-Path $stage 'scrcpy-wireless.exe')
 
 # 2. scrcpy release files (unmodified).
 $scrcpyFiles = 'adb.exe','AdbWinApi.dll','AdbWinUsbApi.dll','avcodec-*.dll','avformat-*.dll','avutil-*.dll',

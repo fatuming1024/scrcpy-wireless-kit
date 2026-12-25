@@ -87,8 +87,9 @@ A one-click Windows launcher for [scrcpy](https://github.com/Genymobile/scrcpy):
 | `app/send-to-setup.ps1` | "Send to" menu setup (opened by the launcher button) |
 | `app/send-to-device.ps1` | Sends files to a device (called by the "Send to" entries) |
 | `app/start.bat` | Fallback launcher if the exe is blocked |
-| `launcher/Launcher.cs` | Source of `scrcpy-wireless.exe` (starts `app\scrcpy-gui.ps1`) |
+| `launcher/Launcher.cs` | Source of `scrcpy-wireless.exe` (runs `app\scrcpy-gui.ps1` inside its own process, with the PowerShell engine built into Windows) |
 | `launcher/app.ico`, `make-icon.ps1` | App icon and the script that draws it |
+| `launcher/compile-launcher.ps1` | Compiles `Launcher.cs` into `scrcpy-wireless.exe` (used by `build.ps1` and CI) |
 | `launcher/build.ps1` | Builds the release zip from an extracted scrcpy win64 folder |
 
 Build: `powershell -ExecutionPolicy Bypass -File launcher\build.ps1 -ScrcpyDir <extracted scrcpy win64 folder>` → `dist\scrcpy-wireless-kit-v<ver>-win64.zip`. It uses the C# compiler that ships with Windows; no SDK is needed.
@@ -176,8 +177,9 @@ The kit is under the MIT License (see `LICENSE`). scrcpy is © Genymobile / Roma
 | `app/send-to-setup.ps1` | 보내기 메뉴 설정 (런처 버튼이 엶) |
 | `app/send-to-device.ps1` | 파일을 기기로 보내는 본체 (보내기 메뉴가 호출) |
 | `app/start.bat` | exe가 막혔을 때 쓰는 예비 실행 파일 |
-| `launcher/Launcher.cs` | `scrcpy-wireless.exe`의 소스 (`app\scrcpy-gui.ps1`을 실행) |
+| `launcher/Launcher.cs` | `scrcpy-wireless.exe`의 소스 (Windows 내장 PowerShell 엔진으로 `app\scrcpy-gui.ps1`을 자기 프로세스 안에서 실행) |
 | `launcher/app.ico`, `make-icon.ps1` | 앱 아이콘과 아이콘을 그리는 스크립트 |
+| `launcher/compile-launcher.ps1` | `Launcher.cs`를 `scrcpy-wireless.exe`로 컴파일 (`build.ps1`과 CI에서 사용) |
 | `launcher/build.ps1` | 압축을 푼 scrcpy win64 폴더로 배포용 zip을 만듦 |
 
 빌드: `powershell -ExecutionPolicy Bypass -File launcher\build.ps1 -ScrcpyDir <scrcpy win64 폴더>` → `dist\scrcpy-wireless-kit-v<버전>-win64.zip`. Windows에 기본으로 들어 있는 C# 컴파일러를 쓰므로 별도 설치가 필요 없습니다.
