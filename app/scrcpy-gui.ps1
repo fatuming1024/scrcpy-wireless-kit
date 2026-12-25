@@ -740,7 +740,7 @@ function Get-DeviceList {
             $services = @(Find-MdnsDirect)
             $direct = if ($services.Count -gt 0) { 'ok' } else { 'fail' }
         }
-        & $step 'mdns-direct' $(if ($direct -eq 'not-needed') { 'skip' } else { $direct }) "$direct $($services -join ' ')"
+        & $step 'mdns-direct' $(if ($direct -eq 'not-needed') { 'skip' } else { $direct }) $(if ($direct -eq 'not-needed') { $direct } else { "$direct $($services -join ' ')" })
 
         # Still nothing: restart the server and poll for a few seconds.
         # Never restart while a device is online or scrcpy is running: killing
@@ -777,6 +777,14 @@ function Get-DeviceList {
 
         $found = @{}
         $states = @(ConvertFrom-AdbDevices @(Invoke-Adb @('devices')))
+        # After Wireless debugging is turned off and on, the old ip:port stays
+        # listed as offline next to the new one. Drop it instead of warning.
+        $stale = @(Get-StaleTransports $states)
+        foreach ($a in $stale) { Invoke-Adb @('disconnect', $a) | Out-Null }
+        if ($stale.Count -gt 0) {
+            & $step 'stale' 'ok' ($stale -join ' ')
+            $states = @($states | Where-Object { $stale -notcontains $_.Addr })
+        }
         $diag.States = @($states | Where-Object { $_.State -ne 'device' })
         & $step 'devices' $(if (@($states | Where-Object { $_.State -eq 'device' }).Count -gt 0) { 'ok' } else { 'fail' }) `
             (($states | ForEach-Object { '{0}={1}' -f $_.Addr, $_.State }) -join ' ')

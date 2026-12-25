@@ -105,6 +105,28 @@ Describe 'Resolve-DiagCause' {
     }
 }
 
+Describe 'Get-StaleTransports' {
+    It 'returns an offline ip:port whose IP is online on another port' {
+        @(Get-StaleTransports @((S '192.168.1.110:35687' 'offline'), (S '192.168.1.110:44001' 'device'))) |
+            Should -Be @('192.168.1.110:35687')
+    }
+    It 'keeps an offline device with no other live transport' {
+        @(Get-StaleTransports @((S '192.168.1.110:35687' 'offline'), (S '192.168.1.20:41234' 'device'))).Count | Should -Be 0
+    }
+    It 'ignores mDNS-named transports and unauthorized entries' {
+        @(Get-StaleTransports @(
+            (S 'adb-R3CW-x._adb-tls-connect._tcp' 'offline'),
+            (S '192.168.1.110:35687' 'unauthorized'),
+            (S '192.168.1.110:44001' 'device'))).Count | Should -Be 0
+    }
+    It 'does not match an IP that only shares a prefix' {
+        @(Get-StaleTransports @((S '192.168.1.11:35687' 'offline'), (S '192.168.1.110:44001' 'device'))).Count | Should -Be 0
+    }
+    It 'returns nothing for no input' {
+        @(Get-StaleTransports @()).Count | Should -Be 0
+    }
+}
+
 Describe 'Get-AlternateName' {
     It 'puts the number before the extension' {
         Get-AlternateName 'photo.jpg' 2 | Should -Be 'photo (2).jpg'

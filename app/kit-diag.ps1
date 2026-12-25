@@ -30,6 +30,22 @@ function Get-ConnectResult {
     'other'
 }
 
+# Offline "ip:port" transports left behind when Wireless debugging was turned
+# off and on: the device now answers on a new port of the same IP. These are
+# dead entries, not a device problem; the launcher disconnects them.
+# $States: {Addr, State} from ConvertFrom-AdbDevices.
+function Get-StaleTransports {
+    param($States)
+    $re = '^(\d{1,3}(?:\.\d{1,3}){3}):\d+$'
+    $live = @{}
+    foreach ($s in @($States)) {
+        if ($s -and $s.State -eq 'device' -and "$($s.Addr)" -match $re) { $live[$Matches[1]] = $true }
+    }
+    @(foreach ($s in @($States)) {
+        if ($s -and $s.State -eq 'offline' -and "$($s.Addr)" -match $re -and $live.ContainsKey($Matches[1])) { "$($s.Addr)" }
+    })
+}
+
 # One cause for the whole refresh. Device-specific causes come first, so a
 # device that lost its pairing is reported even when other devices were found.
 #   $Diag fields: AdbStarted, ServiceCount, Restart, Connects (Addr, Result),
