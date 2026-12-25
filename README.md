@@ -72,6 +72,7 @@ A one-click Windows launcher for [scrcpy](https://github.com/Genymobile/scrcpy):
 ### Tips / known limitations
 
 - **Korean input:** keep the PC IME in English mode and switch language on the device. With Gboard, press `Ctrl+Space`; with the Samsung Keyboard, press `Shift+Space`. Or copy text on the PC and press `Ctrl+V` in the mirror window.
+- **No on-screen keypad?** Because the mirror acts as a physical keyboard, Android hides the keypad when you tap a text box in the mirror window. On the device, turn on *Settings → General management → Physical keyboard → Show on-screen keyboard* to see it again (one-time setting).
 - **Games (Unity, etc.)** usually ignore the mouse wheel. Use left-click drag instead.
 - When no device is found, the launcher says why (not paired, Wireless debugging off, not on this network, ...). The steps it tried are written to `%TEMP%\scrcpy-wireless-diag.log` on every refresh. The last refresh that found no device is also kept in `%TEMP%\scrcpy-wireless-diag-fail.log`.
 - Debug log for the launcher: set `SCRCPY_GUI_DEBUG=1`. The log goes to `%TEMP%\scrcpy-gui-debug.log`.
@@ -164,6 +165,7 @@ The kit is under the MIT License (see `LICENSE`). scrcpy is © Genymobile / Roma
 ### 팁 / 알려진 제한
 
 - **한글 입력:** PC 입력기는 영문 상태로 두고, 기기 쪽에서 한/영을 바꿉니다. Gboard는 `Ctrl+Space`, 삼성 키보드는 `Shift+Space`입니다. PC에서 복사한 뒤 미러링 창에서 `Ctrl+V`로 붙여넣어도 됩니다.
+- **키패드가 안 뜰 때:** 미러링 창은 실제 키보드처럼 동작하기 때문에, 미러링 창에서 입력창을 누르면 안드로이드가 화면 키패드를 숨깁니다. 폰에서 *설정 → 일반 → 물리 키보드 → 화면 키보드 표시*를 켜면 다시 나옵니다(한 번만 켜면 됨).
 - **게임(Unity 등)**은 대부분 마우스 휠을 무시합니다. 왼쪽 버튼을 누른 채 드래그하세요.
 - 기기를 찾지 못하면 런처가 이유(페어링 풀림, 무선 디버깅 꺼짐, 다른 네트워크 등)를 알려줍니다. 새로고침할 때마다 시도한 단계가 `%TEMP%\scrcpy-wireless-diag.log`에 기록됩니다. 기기를 찾지 못한 마지막 기록은 `%TEMP%\scrcpy-wireless-diag-fail.log`에도 따로 남습니다.
 - 런처 디버그 로그: `SCRCPY_GUI_DEBUG=1`로 설정하면 `%TEMP%\scrcpy-gui-debug.log`에 기록됩니다.
