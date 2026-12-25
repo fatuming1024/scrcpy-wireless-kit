@@ -1098,9 +1098,16 @@ $LangBtn.Add_Click({
         Set-Content -LiteralPath $LangFile -Value $new -Encoding ASCII
     } catch { return }
     $env:SCRCPY_GUI_POS = '{0},{1}' -f [int]$win.Left, [int]$win.Top
-    Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') `
-        -WorkingDirectory $script:KitRoot -WindowStyle Hidden -ArgumentList @(
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-WindowStyle', 'Hidden', '-File', "`"$script:GuiScript`"")
+    # Reopen the same way this window was opened: through scrcpy-wireless.exe
+    # (it sets SCRCPY_KIT_LAUNCHER), otherwise as app\start.bat does.
+    $launcher = $env:SCRCPY_KIT_LAUNCHER
+    if ($launcher -and (Test-Path -LiteralPath $launcher)) {
+        Start-Process -FilePath $launcher
+    } else {
+        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') `
+            -WorkingDirectory $script:KitRoot -WindowStyle Hidden -ArgumentList @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-WindowStyle', 'Hidden', '-File', "`"$script:GuiScript`"")
+    }
     $win.Close()
 })
 
