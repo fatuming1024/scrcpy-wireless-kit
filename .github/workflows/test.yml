@@ -104,7 +104,7 @@ jobs:
             '  Apartment = [Threading.Thread]::CurrentThread.GetApartmentState().ToString()'
             '  Launcher  = $env:SCRCPY_KIT_LAUNCHER'
             '  Cwd       = (Get-Location).Path'
-            '  Job       = (Start-Job { 6 * 7 } | Receive-Job -Wait -AutoRemoveJob)'
+            '  Job       = [int](Start-Job { 6 * 7 } | Receive-Job -Wait -AutoRemoveJob)'
             '} | ConvertTo-Json | Set-Content (Join-Path $PSScriptRoot ''out.json'') -Encoding UTF8')
           Set-Content $gui -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
           # Without the launcher's own Bypass, AllSigned + the mark must block
