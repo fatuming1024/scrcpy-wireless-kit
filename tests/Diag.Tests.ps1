@@ -178,3 +178,75 @@ Describe 'Merge-LastSeen and Get-RecentIps' {
         @(Get-RecentIps ([ordered]@{})).Count | Should -Be 0
     }
 }
+
+Describe 'mDNS helpers' {
+    BeforeAll {
+        $script:Svc = '_adb-tls-connect._tcp.local'
+        # Reply to our PTR question: answer PTR -> instance, optional SRV
+        # (port 35687) in the additional section. Names use compression.
+        function New-Reply([switch]$NoSrv) {
+            $q = New-MdnsQuery $script:Svc -Type 12 -Unicast
+            $inst = [Text.Encoding]::ASCII.GetBytes('adb-R5CT-x')
+            $r = New-Object 'Collections.Generic.List[byte]'
+            $ar = if ($NoSrv) { 0 } else { 1 }
+            $r.AddRange([byte[]](0, 0, 0x84, 0, 0, 1, 0, 1, 0, 0, 0, $ar))
+            $r.AddRange([byte[]]$q[12..($q.Length - 1)])
+            $rd = [byte[]](@($inst.Length) + $inst + @(0xC0, 12))
+            $r.AddRange([byte[]](0xC0, 12, 0, 12, 0, 1, 0, 0, 0, 120, 0, $rd.Length))
+            $r.AddRange($rd)
+            $instAt = $r.Count - $rd.Length
+            if (-not $NoSrv) {
+                $srv = [byte[]](@(0, 0, 0, 0, 0x8B, 0x67, 4) + [Text.Encoding]::ASCII.GetBytes('host') + @(0xC0, 12))
+                $r.AddRange([byte[]](0xC0, $instAt, 0, 33, 0x80, 1, 0, 0, 0, 120, 0, $srv.Length))
+                $r.AddRange($srv)
+            }
+            , $r.ToArray()
+        }
+        function Rep([string]$Source, [byte[]]$Bytes) { [pscustomobject]@{ Source = $Source; Bytes = $Bytes } }
+    }
+
+    It 'builds a PTR query with the unicast-response bit' {
+        $q = New-MdnsQuery $Svc -Type 12 -Unicast
+        $q.Length | Should -Be 45
+        ($q[-4..-1] -join ',') | Should -Be '0,12,128,1'
+        (Read-DnsName $q 12).Name | Should -Be $Svc
+    }
+    It 'builds a plain query without the bit' {
+        $q = New-MdnsQuery 'a.local' -Type 33
+        ($q[-4..-1] -join ',') | Should -Be '0,33,0,1'
+    }
+    It 'reads PTR and SRV records through name compression' {
+        $rr = @(ConvertFrom-MdnsReply (New-Reply))
+        $rr.Count | Should -Be 2
+        $rr[0].Type   | Should -Be 12
+        $rr[0].Target | Should -Be "adb-R5CT-x.$Svc"
+        $rr[1].Type   | Should -Be 33
+        $rr[1].Name   | Should -Be "adb-R5CT-x.$Svc"
+        $rr[1].Port   | Should -Be 35687
+        $rr[1].Target | Should -Be "host.$Svc"
+    }
+    It 'turns an SRV reply into sender-ip:port' {
+        $r = Get-MdnsConnectAddrs @(Rep '192.168.1.110' (New-Reply))
+        @($r.Addrs) | Should -Be @('192.168.1.110:35687')
+        @($r.Pending).Count | Should -Be 0
+    }
+    It 'lists a PTR-only instance as pending' {
+        $r = Get-MdnsConnectAddrs @(Rep '192.168.1.110' (New-Reply -NoSrv))
+        @($r.Addrs).Count | Should -Be 0
+        @($r.Pending) | Should -Be @("adb-R5CT-x.$Svc")
+    }
+    It 'clears pending once a later reply has the SRV, without duplicates' {
+        $r = Get-MdnsConnectAddrs @((Rep '192.168.1.110' (New-Reply -NoSrv)), (Rep '192.168.1.110' (New-Reply)), (Rep '192.168.1.110' (New-Reply)))
+        @($r.Addrs) | Should -Be @('192.168.1.110:35687')
+        @($r.Pending).Count | Should -Be 0
+    }
+    It 'ignores short, looping and truncated packets' {
+        @(ConvertFrom-MdnsReply ([byte[]](1, 2, 3))).Count | Should -Be 0
+        @(ConvertFrom-MdnsReply ([byte[]](0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0xC0, 12))).Count | Should -Be 0
+        $full = New-Reply
+        @(ConvertFrom-MdnsReply ([byte[]]$full[0..($full.Length - 5)])).Count | Should -Be 1
+    }
+    It 'skips replies without an IPv4 sender' {
+        @((Get-MdnsConnectAddrs @(Rep 'fe80::1' (New-Reply))).Addrs).Count | Should -Be 0
+    }
+}

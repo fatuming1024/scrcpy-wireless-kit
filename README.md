@@ -20,7 +20,7 @@ A one-click Windows launcher for [scrcpy](https://github.com/Genymobile/scrcpy):
 |---|---|
 | **One launcher** (`scrcpy-wireless.exe`) | The only file you run. Finds wireless devices automatically, lets you tick the ones to mirror and pick a window size per device (30 / 50 / 75 / 100 %), then opens them all at once. |
 | **Add device (pairing)** | Step-by-step guide to turn on Wireless debugging. Type the 6-digit pairing code and the launcher finds the device's IP and port by itself, then pairs and connects. |
-| **Auto-connect** | Uses mDNS to find each device's Wireless-debugging port, which changes every time it is turned on. You never type an IP or port. If the adb server has gone stale, it restarts it and searches again. |
+| **Auto-connect** | Uses mDNS to find each device's Wireless-debugging port, which changes every time it is turned on. You never type an IP or port. If the adb server has gone stale, the launcher first asks the network itself, so open mirror windows are not disturbed. Only if that also finds nothing does it restart adb and search again. |
 | **Send to device** (launcher button **"Send-to menu"**) | Adds **Right-click → Send to → "Send to &lt;device&gt;"** to Explorer. Files and folders go to the device's `Download` folder over Wi-Fi, with no mirroring window needed. |
 | **English / Korean UI** | Switch with the **English / 한국어** button at the top of the launcher. The choice is remembered and also applies to the Send-to setup and messages. Until you choose, it follows the Windows display language (Korean Windows → Korean, otherwise English) or the environment variable `SCRCPY_LANG=en` / `SCRCPY_LANG=ko`. |
 | **Korean typing** | Mirror windows use `--keyboard=uhid` (the device sees a physical keyboard), so the device's own keyboard handles Korean and other languages. |
@@ -73,7 +73,7 @@ A one-click Windows launcher for [scrcpy](https://github.com/Genymobile/scrcpy):
 
 - **Korean input:** keep the PC IME in English mode and switch language on the device. With Gboard, press `Ctrl+Space`; with the Samsung Keyboard, press `Shift+Space`. Or copy text on the PC and press `Ctrl+V` in the mirror window.
 - **Games (Unity, etc.)** usually ignore the mouse wheel. Use left-click drag instead.
-- When no device is found, the launcher says why (not paired, Wireless debugging off, not on this network, ...). The steps it tried are written to `%TEMP%\scrcpy-wireless-diag.log` on every refresh.
+- When no device is found, the launcher says why (not paired, Wireless debugging off, not on this network, ...). The steps it tried are written to `%TEMP%\scrcpy-wireless-diag.log` on every refresh. The last refresh that found no device is also kept in `%TEMP%\scrcpy-wireless-diag-fail.log`.
 - Debug log for the launcher: set `SCRCPY_GUI_DEBUG=1`. The log goes to `%TEMP%\scrcpy-gui-debug.log`.
 
 ### Repository layout / building
@@ -112,7 +112,7 @@ The kit is under the MIT License (see `LICENSE`). scrcpy is © Genymobile / Roma
 |---|---|
 | **실행 파일 하나** (`scrcpy-wireless.exe`) | 이 파일 하나만 실행하면 됩니다. 무선 기기를 자동으로 찾아 목록으로 보여줍니다. 미러링할 기기를 체크하고 기기별 창 크기(30 / 50 / 75 / 100%)를 고른 뒤 한 번에 실행합니다. |
 | **기기 추가 (페어링)** | 무선 디버깅을 켜는 방법을 단계별로 보여줍니다. 6자리 페어링 코드만 입력하면 기기의 IP와 포트를 알아서 찾아 페어링하고 연결합니다. |
-| **자동 연결** | 무선 디버깅 포트는 켤 때마다 바뀌는데, mDNS로 이 포트를 자동으로 찾습니다. IP나 포트를 입력할 필요가 없습니다. adb 서버가 오래 켜져 있어 기기를 못 찾으면 서버를 재시작해서 다시 찾습니다. |
+| **자동 연결** | 무선 디버깅 포트는 켤 때마다 바뀌는데, mDNS로 이 포트를 자동으로 찾습니다. IP나 포트를 입력할 필요가 없습니다. adb 서버가 오래 켜져 있어 기기를 못 찾으면, 런처가 먼저 네트워크에 직접 물어봅니다. 그래서 열려 있는 미러링 창이 끊기지 않습니다. 그래도 못 찾으면 adb 서버를 재시작해서 다시 찾습니다. |
 | **기기로 보내기** (런처 상단 **"보내기 메뉴 설정"** 버튼) | 탐색기 **우클릭 → 보내기 → "&lt;기기&gt;에 보내기"** 메뉴를 추가합니다. 파일과 폴더가 Wi-Fi로 기기의 `Download` 폴더에 복사되고, 미러링 창을 띄우지 않아도 됩니다. |
 | **한국어 / 영어 화면** | 런처 위쪽의 **English / 한국어** 버튼으로 바꿉니다. 고른 언어는 저장되고, 보내기 메뉴 설정과 전송 메시지에도 적용됩니다. 고르기 전에는 Windows 표시 언어(한국어 Windows → 한국어, 그 외 → 영어)나 환경 변수 `SCRCPY_LANG=ko` / `SCRCPY_LANG=en`을 따릅니다. |
 | **한글 입력** | 미러링 창을 `--keyboard=uhid`로 실행합니다. 기기는 실제 키보드가 연결된 것으로 인식하고, 기기 쪽 키보드 앱이 한글을 입력합니다. |
@@ -165,7 +165,7 @@ The kit is under the MIT License (see `LICENSE`). scrcpy is © Genymobile / Roma
 
 - **한글 입력:** PC 입력기는 영문 상태로 두고, 기기 쪽에서 한/영을 바꿉니다. Gboard는 `Ctrl+Space`, 삼성 키보드는 `Shift+Space`입니다. PC에서 복사한 뒤 미러링 창에서 `Ctrl+V`로 붙여넣어도 됩니다.
 - **게임(Unity 등)**은 대부분 마우스 휠을 무시합니다. 왼쪽 버튼을 누른 채 드래그하세요.
-- 기기를 찾지 못하면 런처가 이유(페어링 풀림, 무선 디버깅 꺼짐, 다른 네트워크 등)를 알려줍니다. 새로고침할 때마다 시도한 단계가 `%TEMP%\scrcpy-wireless-diag.log`에 기록됩니다.
+- 기기를 찾지 못하면 런처가 이유(페어링 풀림, 무선 디버깅 꺼짐, 다른 네트워크 등)를 알려줍니다. 새로고침할 때마다 시도한 단계가 `%TEMP%\scrcpy-wireless-diag.log`에 기록됩니다. 기기를 찾지 못한 마지막 기록은 `%TEMP%\scrcpy-wireless-diag-fail.log`에도 따로 남습니다.
 - 런처 디버그 로그: `SCRCPY_GUI_DEBUG=1`로 설정하면 `%TEMP%\scrcpy-gui-debug.log`에 기록됩니다.
 
 ### 저장소 구성 / 빌드

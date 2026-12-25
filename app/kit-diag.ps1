@@ -1,7 +1,8 @@
 ﻿# Pure helpers for scrcpy-gui.ps1 and send-to-device.ps1: connection
 # diagnosis (spec: docs/specs/diag-step1.md), send-to file names
-# (docs/specs/s3-no-overwrite.md) and mirror-window placement.
-# Pure functions only - no adb, no WPF, no file access - so tests\Diag.Tests.ps1
+# (docs/specs/s3-no-overwrite.md), mirror-window placement and mDNS packets
+# (docs/specs/mdns-direct.md).
+# Pure functions only - no adb, no WPF, no file or network access - so tests\Diag.Tests.ps1
 # can load this file directly on any machine.
 # Saved as UTF-8 with BOM like the other kit scripts.
 
@@ -59,6 +60,113 @@ function Resolve-DiagCause {
     if (-not $Diag.HasHistory)              { return (& $r 'NoHistory') }
     if ($Diag.PingOk)                       { return (& $r 'DebugOff') }
     & $r 'NotOnNetwork'
+}
+
+# ---------------------------------------------------------------- mDNS
+# The launcher's own mDNS query (spec: docs/specs/mdns-direct.md). Used when
+# adb's "mdns services" list is empty: a long-running adb server stops seeing
+# multicast announcements, but a unicast reply to our own query gets through.
+
+# One-question DNS query. -Unicast sets the QU bit (class 0x8001), asking the
+# device to answer straight back to our socket.
+function New-MdnsQuery {
+    param([string]$Name, [int]$Type = 12, [switch]$Unicast)
+    $q = New-Object 'Collections.Generic.List[byte]'
+    $q.AddRange([byte[]](0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+    foreach ($label in $Name.TrimEnd('.').Split('.')) {
+        $b = [Text.Encoding]::UTF8.GetBytes($label)
+        $q.Add([byte]$b.Length)
+        $q.AddRange($b)
+    }
+    $q.Add([byte]0)
+    $class = if ($Unicast) { 0x8001 } else { 1 }
+    $q.AddRange([byte[]](($Type -shr 8), ($Type -band 0xFF), ($class -shr 8), ($class -band 0xFF)))
+    , $q.ToArray()
+}
+
+# Name at $Index, following compression pointers -> {Name, Next}. Next is the
+# index just after the name as written at $Index. Throws on a bad packet.
+function Read-DnsName {
+    param([byte[]]$Bytes, [int]$Index)
+    $labels = New-Object System.Collections.ArrayList
+    $i = $Index; $next = -1; $hops = 0
+    while ($true) {
+        if ($i -ge $Bytes.Length) { throw 'truncated name' }
+        $len = [int]$Bytes[$i]
+        if ($len -eq 0) { $i++; break }
+        if (($len -band 0xC0) -eq 0xC0) {
+            if ($i + 1 -ge $Bytes.Length) { throw 'truncated pointer' }
+            if ($next -lt 0) { $next = $i + 2 }
+            if (++$hops -gt 32) { throw 'pointer loop' }
+            $i = ($len -band 0x3F) * 256 + [int]$Bytes[$i + 1]
+            continue
+        }
+        if ($i + 1 + $len -gt $Bytes.Length) { throw 'truncated label' }
+        [void]$labels.Add([Text.Encoding]::UTF8.GetString($Bytes, $i + 1, $len))
+        $i += 1 + $len
+    }
+    if ($next -lt 0) { $next = $i }
+    [pscustomobject]@{ Name = ($labels -join '.'); Next = $next }
+}
+
+# Resource records of a DNS reply -> {Name, Type, Port, Target}. PTR: Target
+# is the instance name. SRV: Port and Target (host) are set. A malformed tail
+# is ignored; the records read before it are still returned.
+function ConvertFrom-MdnsReply {
+    param([byte[]]$Bytes)
+    if (-not $Bytes -or $Bytes.Length -lt 12) { return }
+    $b = $Bytes
+    $u16 = { param($at) [int]$b[$at] * 256 + [int]$b[$at + 1] }
+    try {
+        $i = 12
+        for ($k = 0; $k -lt (& $u16 4); $k++) { $i = (Read-DnsName $b $i).Next + 4 }
+        $count = (& $u16 6) + (& $u16 8) + (& $u16 10)
+        for ($k = 0; $k -lt $count; $k++) {
+            $n = Read-DnsName $b $i
+            $i = $n.Next
+            if ($i + 10 -gt $b.Length) { break }
+            $type = & $u16 $i
+            $len  = & $u16 ($i + 8)
+            $d    = $i + 10
+            if ($d + $len -gt $b.Length) { break }
+            $rr = [pscustomobject]@{ Name = $n.Name; Type = $type; Port = 0; Target = '' }
+            if ($type -eq 12) {
+                $rr.Target = (Read-DnsName $b $d).Name
+            } elseif ($type -eq 33 -and $len -ge 7) {
+                $rr.Port   = & $u16 ($d + 4)
+                $rr.Target = (Read-DnsName $b ($d + 6)).Name
+            }
+            $rr
+            $i = $d + $len
+        }
+    } catch { }
+}
+
+# Replies ({Source = sender IP; Bytes}) -> {Addrs, Pending}.
+#   Addrs:   "ip:port" of each wireless-debugging service with an SRV record.
+#            The IP is the sender's: it is the address that answered us.
+#   Pending: instance names seen only in a PTR record (no SRV yet), to ask
+#            for with an SRV query.
+function Get-MdnsConnectAddrs {
+    param($Replies)
+    $svc   = '_adb-tls-connect._tcp.local'
+    $addrs = New-Object System.Collections.ArrayList
+    $done  = @{}
+    $ptrs  = New-Object System.Collections.ArrayList
+    foreach ($rep in @($Replies)) {
+        if (-not $rep -or "$($rep.Source)" -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { continue }
+        foreach ($rr in @(ConvertFrom-MdnsReply $rep.Bytes)) {
+            if ($rr.Type -eq 33 -and $rr.Port -gt 0 -and $rr.Name.EndsWith(".$svc", 'OrdinalIgnoreCase')) {
+                $done[$rr.Name.ToLowerInvariant()] = $true
+                $a = '{0}:{1}' -f $rep.Source, $rr.Port
+                if (-not $addrs.Contains($a)) { [void]$addrs.Add($a) }
+            } elseif ($rr.Type -eq 12 -and $rr.Name -eq $svc -and $rr.Target) {
+                [void]$ptrs.Add($rr.Target)
+            }
+        }
+    }
+    $pending = @($ptrs | Where-Object { -not $done.ContainsKey($_.ToLowerInvariant()) } | Select-Object -Unique)
+    [pscustomobject]@{ Addrs = @($addrs.ToArray()); Pending = $pending }
 }
 
 # ---------------------------------------------------------------- send to
