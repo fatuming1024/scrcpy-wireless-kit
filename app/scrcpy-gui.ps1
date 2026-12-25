@@ -148,7 +148,7 @@ $Txt = if ($Lang -eq 'ko') { $Strings.ko } else { $Strings.en }
 # Replace @@Key@@ tokens in XAML with the chosen language's text.
 # Shown in the window's top-left corner. launcher\build.ps1 refuses to build
 # a release whose -Version differs from this.
-$KitVersion = '1.1.3'
+$KitVersion = '1.1.4'
 
 function Expand-Text([string]$s) {
     $s = $s.Replace('@@KitVersion@@', $KitVersion)
