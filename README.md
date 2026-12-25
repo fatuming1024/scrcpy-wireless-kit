@@ -91,6 +91,8 @@ A one-click Windows launcher for [scrcpy](https://github.com/Genymobile/scrcpy):
 | `launcher/app.ico`, `make-icon.ps1` | App icon and the script that draws it |
 | `launcher/compile-launcher.ps1` | Compiles `Launcher.cs` into `scrcpy-wireless.exe` (used by `build.ps1` and CI) |
 | `launcher/build.ps1` | Builds the release zip from an extracted scrcpy win64 folder |
+| `launcher/scrcpy-4.1-win64.sha256` | SHA256 of the scrcpy files the zip must contain |
+| `.github/workflows/release.yml` | Builds the zip on Windows and attaches it to a draft release (run by hand) |
 
 Build: `powershell -ExecutionPolicy Bypass -File launcher\build.ps1 -ScrcpyDir <extracted scrcpy win64 folder>` → `dist\scrcpy-wireless-kit-v<ver>-win64.zip`. It uses the C# compiler that ships with Windows; no SDK is needed.
 
@@ -181,6 +183,8 @@ The kit is under the MIT License (see `LICENSE`). scrcpy is © Genymobile / Roma
 | `launcher/app.ico`, `make-icon.ps1` | 앱 아이콘과 아이콘을 그리는 스크립트 |
 | `launcher/compile-launcher.ps1` | `Launcher.cs`를 `scrcpy-wireless.exe`로 컴파일 (`build.ps1`과 CI에서 사용) |
 | `launcher/build.ps1` | 압축을 푼 scrcpy win64 폴더로 배포용 zip을 만듦 |
+| `launcher/scrcpy-4.1-win64.sha256` | zip에 들어갈 scrcpy 파일의 SHA256 |
+| `.github/workflows/release.yml` | Windows에서 zip을 빌드해 초안 릴리즈에 첨부 (수동 실행) |
 
 빌드: `powershell -ExecutionPolicy Bypass -File launcher\build.ps1 -ScrcpyDir <scrcpy win64 폴더>` → `dist\scrcpy-wireless-kit-v<버전>-win64.zip`. Windows에 기본으로 들어 있는 C# 컴파일러를 쓰므로 별도 설치가 필요 없습니다.
 
