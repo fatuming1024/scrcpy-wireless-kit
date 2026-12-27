@@ -33,6 +33,8 @@ $Strings = @{
         LangTip       = '런처와 메뉴를 영어로 바꿉니다 (Switch to English)'
         SendToBtn     = '보내기 메뉴 설정'
         SendToTip     = '탐색기 우클릭 → 보내기에 기기별 메뉴를 추가/제거합니다'
+        MinTip        = '최소화'
+        CloseTip      = '닫기 (미러링 창은 계속 열려 있습니다)'
         Title         = '미러링할 기기를 선택하세요'
         SubDefault    = '무선 디버깅이 켜진 기기를 자동으로 찾습니다'
         SelectAll     = '전체 선택'
@@ -90,6 +92,8 @@ $Strings = @{
         LangTip       = 'Switch the launcher and menus to Korean (한국어로 바꾸기)'
         SendToBtn     = 'Send-to menu'
         SendToTip     = 'Add or remove per-device entries in the Explorer right-click Send to menu'
+        MinTip        = 'Minimize'
+        CloseTip      = 'Close (mirroring windows stay open)'
         Title         = 'Choose devices to mirror'
         SubDefault    = 'Devices with Wireless debugging ON are found automatically'
         SelectAll     = 'Select all'
@@ -334,7 +338,8 @@ $xaml = @'
                   Height="34" ToolTip="@@AddDeviceTip@@"/>
           <Button x:Name="SendToBtn" Content="@@SendToBtn@@" Style="{StaticResource Ghost}"
                   Height="34" ToolTip="@@SendToTip@@"/>
-          <Button x:Name="CloseBtn" Content="✕" Style="{StaticResource IconBtn}"/>
+          <Button x:Name="MinBtn" Content="—" Style="{StaticResource IconBtn}" ToolTip="@@MinTip@@"/>
+          <Button x:Name="CloseBtn" Content="✕" Style="{StaticResource IconBtn}" ToolTip="@@CloseTip@@"/>
         </StackPanel>
       </Grid>
 
@@ -520,6 +525,7 @@ $LaunchBtn  = $win.FindName('LaunchBtn')
 $RefreshBtn = $win.FindName('RefreshBtn')
 $SelectAllBtn = $win.FindName('SelectAllBtn')
 $CloseBtn   = $win.FindName('CloseBtn')
+$MinBtn     = $win.FindName('MinBtn')
 $SendToBtn  = $win.FindName('SendToBtn')
 $LangBtn    = $win.FindName('LangBtn')
 
@@ -1177,6 +1183,9 @@ $LaunchBtn.Add_Click({
 
 $RefreshBtn.Add_Click({ Update-DeviceCards })
 $CloseBtn.Add_Click({ $win.Close() })
+# The window is borderless (custom title bar), so it has no system minimize
+# button; it still has a taskbar icon to restore it from.
+$MinBtn.Add_Click({ $win.WindowState = 'Minimized' })
 
 # Language button: save the other language and reopen the window (all text
 # is filled in when the window is built). Mirroring windows keep running.
